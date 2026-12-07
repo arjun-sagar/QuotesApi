@@ -13,5 +13,6 @@ app.UseStatusCodePages();
 await app.ApplyMigrationsAsync();
 
 app.MapQuoteEndpoints();
+app.MapCollectionEndpoints();
 
 app.Run();
