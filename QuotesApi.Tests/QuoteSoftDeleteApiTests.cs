@@ -14,7 +14,7 @@ public sealed class QuoteApiFactory : WebApplicationFactory<Program>
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-softdelete-{Guid.NewGuid():N}.db");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
+        TestAuth.Configure(builder, _dbPath);
 
     protected override void Dispose(bool disposing)
     {
@@ -40,7 +40,7 @@ public class QuoteSoftDeleteApiTests : IClassFixture<QuoteApiFactory>
     [Fact]
     public async Task Delete_SoftDeletes_HidesFromQueries_AndKeepsRow()
     {
-        var http = _factory.CreateClient();
+        var http = await _factory.CreateClient().LoginAsync(_factory.Services);
         var id = await CreateAsync(http, "/api/quotes", new { author = "A", text = "Gone soon" });
         var collectionId = await CreateAsync(http, "/api/collections", new { name = "Favourites", ownerId = 1 });
 
@@ -68,7 +68,8 @@ public class QuoteSoftDeleteApiTests : IClassFixture<QuoteApiFactory>
     [InlineData("Author", "", "text")]
     public async Task Create_BlankField_ReturnsValidationProblem(string author, string text, string field)
     {
-        var res = await _factory.CreateClient().PostAsJsonAsync("/api/quotes", new { author, text });
+        var http = await _factory.CreateClient().LoginAsync(_factory.Services);
+        var res = await http.PostAsJsonAsync("/api/quotes", new { author, text });
 
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
@@ -78,7 +79,7 @@ public class QuoteSoftDeleteApiTests : IClassFixture<QuoteApiFactory>
     [Fact]
     public async Task Create_TooLongFields_ReturnsValidationProblem()
     {
-        var http = _factory.CreateClient();
+        var http = await _factory.CreateClient().LoginAsync(_factory.Services);
         var res = await http.PostAsJsonAsync("/api/quotes",
             new { author = new string('a', 201), text = new string('t', 1001) });
 

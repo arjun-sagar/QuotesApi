@@ -13,11 +13,11 @@ public sealed class ClockApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-test-{Guid.NewGuid():N}.db");
 
-    public FakeClock Clock { get; } = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+    public FakeClock Clock { get; } = new(TestAuth.NowTruncatedToSecond()); // framework JWT validation uses real time, so the fake clock starts at "now"
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
+        TestAuth.Configure(builder, _dbPath);
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<IClock>();
@@ -54,7 +54,7 @@ public class CollectionClockApiTests : IClassFixture<ClockApiFactory>
     [Fact]
     public async Task AddItem_UsesInjectedClock_ForTimestamps()
     {
-        var http = _factory.CreateClient();
+        var http = await _factory.CreateClient().LoginAsync(_factory.Services);
         var q1 = await CreateAsync(http, "/api/quotes", new { author = "A", text = "One" });
         var q2 = await CreateAsync(http, "/api/quotes", new { author = "B", text = "Two" });
         var col = await CreateAsync(http, "/api/collections", new { name = "Favourites", ownerId = 1 });

@@ -25,6 +25,8 @@ public static class InfrastructureExtensions
         services.AddTransient<IQuoteValidator, QuoteValidator>();
         services.AddSingleton<IClock, SystemClock>();
 
+        services.AddJwtAuth(configuration);
+
         return services;
     }
 

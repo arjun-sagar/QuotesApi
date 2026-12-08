@@ -15,6 +15,8 @@ public class QuotesDbContext : DbContext
 
     public DbSet<Collection> Collections => Set<Collection>();
 
+    public DbSet<User> Users => Set<User>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -26,6 +28,13 @@ public class QuotesDbContext : DbContext
 
             // Soft-deleted quotes are hidden from every normal query.
             entity.HasQueryFilter(q => !q.IsDeleted);
+        });
+
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.Property(u => u.Email).IsRequired().HasMaxLength(254);
+            entity.Property(u => u.PasswordHash).IsRequired();
+            entity.HasIndex(u => u.Email).IsUnique();
         });
 
         modelBuilder.Entity<Collection>(entity =>

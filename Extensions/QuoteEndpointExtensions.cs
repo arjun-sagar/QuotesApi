@@ -12,9 +12,9 @@ public static class QuoteEndpointExtensions
         var group = app.MapGroup("/api/quotes");
 
         group.MapGet("/", GetAllAsync);
-        group.MapPost("/", CreateAsync);
+        group.MapPost("/", CreateAsync).RequireAuthorization();
         group.MapGet("/{id:int}", GetByIdAsync);
-        group.MapDelete("/{id:int}", DeleteAsync);
+        group.MapDelete("/{id:int}", DeleteAsync).RequireAuthorization();
 
         return app;
     }

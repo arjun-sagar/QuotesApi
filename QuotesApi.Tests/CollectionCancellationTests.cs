@@ -83,7 +83,7 @@ public sealed class CancellationApiFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
+        TestAuth.Configure(builder, _dbPath);
         builder.ConfigureServices(s =>
             s.ConfigureDbContext<QuotesDbContext>(o => o.AddInterceptors(Interceptor)));
     }
@@ -119,7 +119,7 @@ public class CollectionCancellationTests
     {
         // A fresh factory per case; disposing it always releases the interceptor and DB file.
         using var factory = new CancellationApiFactory();
-        var http = factory.CreateClient();
+        var http = await factory.CreateClient().LoginAsync(factory.Services);
 
         // Setup runs with the interceptor disarmed.
         var quoteId = await PostForIdAsync(http, "/api/quotes", new { author = "A", text = "One" });
