@@ -7,9 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="QuotesApi.Tests/**" />
-    <EmbeddedResource Remove="QuotesApi.Tests/**" />
-    <None Remove="QuotesApi.Tests/**" />
+      <Compile Remove="QuotesApi.Tests/**" />
+      <EmbeddedResource Remove="QuotesApi.Tests/**" />
+      <None Remove="QuotesApi.Tests/**" />
+      <Content Remove="QuotesApi.Tests/**" />
   </ItemGroup>
 
   <ItemGroup>

@@ -21,14 +21,15 @@ public static class CollectionEndpointExtensions
 
     private static async Task<IResult> CreateAsync(
         CreateCollectionRequest request,
-        ICollectionRepository repository)
+        ICollectionRepository repository,
+        CancellationToken ct)
     {
         try
         {
             var collection = new Collection(
                 request.Name!, request.OwnerId);
 
-            await repository.Add(collection);
+            await repository.AddAsync(collection, ct);
 
             return Results.Created(
                 $"/api/collections/{collection.Id}",
@@ -44,9 +45,10 @@ public static class CollectionEndpointExtensions
 
     private static async Task<IResult> GetByIdAsync(
         int id,
-        ICollectionRepository repository)
+        ICollectionRepository repository,
+        CancellationToken ct)
     {
-        var collection = await repository.GetById(id);
+        var collection = await repository.GetByIdAsync(id, ct);
 
         return collection is null
             ? Results.NotFound()
@@ -61,7 +63,7 @@ public static class CollectionEndpointExtensions
         IClock clock,
         CancellationToken ct)
     {
-        var collection = await repository.GetById(id);
+        var collection = await repository.GetByIdAsync(id, ct);
 
         if (collection is null)
             return Results.NotFound();
@@ -78,7 +80,7 @@ public static class CollectionEndpointExtensions
         {
             collection.AddItem(request.QuoteId, clock.UtcNow.UtcDateTime);
 
-            await repository.Update(collection);
+            await repository.UpdateAsync(collection, ct);
 
             return Results.Ok(collection);
         }
@@ -93,9 +95,10 @@ public static class CollectionEndpointExtensions
     private static async Task<IResult> RemoveItemAsync(
         int id,
         int quoteId,
-        ICollectionRepository repository)
+        ICollectionRepository repository,
+        CancellationToken ct)
     {
-        var collection = await repository.GetById(id);
+        var collection = await repository.GetByIdAsync(id, ct);
 
         if (collection is null)
             return Results.NotFound();
@@ -104,7 +107,7 @@ public static class CollectionEndpointExtensions
         {
             collection.RemoveItem(quoteId);
 
-            await repository.Update(collection);
+            await repository.UpdateAsync(collection, ct);
 
             return Results.NoContent();
         }

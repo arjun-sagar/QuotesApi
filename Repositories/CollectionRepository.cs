@@ -13,26 +13,26 @@ public class CollectionRepository : ICollectionRepository
         _db = db;
     }
 
-    public async Task<Collection?> GetById(int id)
+    public async Task<Collection?> GetByIdAsync(int id, CancellationToken ct)
     {
         return await _db.Collections
-            .FirstOrDefaultAsync(c => c.Id == id);
+            .FirstOrDefaultAsync(c => c.Id == id, ct);
     }
 
-    public async Task Add(Collection collection)
+    public async Task AddAsync(Collection collection, CancellationToken ct)
     {
         _db.Collections.Add(collection);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
     }
 
-    public async Task Update(Collection collection)
+    public async Task UpdateAsync(Collection collection, CancellationToken ct)
     {
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
     }
 
-    public async Task Delete(Collection collection)
+    public async Task DeleteAsync(Collection collection, CancellationToken ct)
     {
         _db.Collections.Remove(collection);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
     }
 }

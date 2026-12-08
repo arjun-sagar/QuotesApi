@@ -4,8 +4,8 @@ namespace QuotesApi.Repositories;
 
 public interface ICollectionRepository
 {
-    Task<Collection?> GetById(int id);
-    Task Add(Collection collection);
-    Task Update(Collection collection);
-    Task Delete(Collection collection);
+    Task<Collection?> GetByIdAsync(int id, CancellationToken ct);
+    Task AddAsync(Collection collection, CancellationToken ct);
+    Task UpdateAsync(Collection collection, CancellationToken ct);
+    Task DeleteAsync(Collection collection, CancellationToken ct);
 }
