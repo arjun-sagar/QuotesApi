@@ -13,6 +13,8 @@ public static class AuthEndpointExtensions
     public static WebApplication MapAuthEndpoints(this WebApplication app)
     {
         app.MapPost("/api/auth/login", LoginAsync).AllowAnonymous();
+        app.MapPost("/api/auth/refresh", RefreshAsync).AllowAnonymous();
+        app.MapPost("/api/auth/logout", LogoutAsync).AllowAnonymous();
         return app;
     }
 
@@ -20,6 +22,7 @@ public static class AuthEndpointExtensions
         LoginRequest request,
         QuotesDbContext db,
         ITokenService tokens,
+        RefreshTokenService refreshTokens,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -45,11 +48,53 @@ public static class AuthEndpointExtensions
 
         var (accessToken, expiresIn) = tokens.CreateAccessToken(user);
 
-        return Results.Ok(new LoginResponse(accessToken, tokens.CreateRefreshToken(), expiresIn));
+        var refreshToken = await refreshTokens.IssueAsync(user, ct);
+
+        return Results.Ok(new LoginResponse(accessToken, refreshToken, expiresIn));
     }
+
+    private static async Task<IResult> RefreshAsync(
+        RefreshRequest request,
+        RefreshTokenService refreshTokens,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            return RefreshTokenRequired();
+
+        var response = await refreshTokens.RotateAsync(request.RefreshToken, ct);
+
+        // Same generic answer for unknown, expired, revoked and reused tokens.
+        return response is null
+            ? Results.Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Invalid refresh token.")
+            : Results.Ok(response);
+    }
+
+    private static async Task<IResult> LogoutAsync(
+        RefreshRequest request,
+        RefreshTokenService refreshTokens,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            return RefreshTokenRequired();
+
+        await refreshTokens.RevokeAsync(request.RefreshToken, ct);
+
+        return Results.NoContent();
+    }
+
+    private static IResult RefreshTokenRequired() =>
+        Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["refresh_token"] = new[] { "Refresh token is required." }
+        });
 }
 
 public record LoginRequest(string? Email, string? Password);
+
+public record RefreshRequest(
+    [property: JsonPropertyName("refresh_token")] string? RefreshToken);
 
 public record LoginResponse(
     [property: JsonPropertyName("access_token")] string AccessToken,

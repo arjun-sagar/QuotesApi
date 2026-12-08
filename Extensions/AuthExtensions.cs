@@ -25,6 +25,7 @@ public static class AuthExtensions
             .ValidateOnStart();
 
         services.AddSingleton<ITokenService, TokenService>();
+        services.AddScoped<RefreshTokenService>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer();

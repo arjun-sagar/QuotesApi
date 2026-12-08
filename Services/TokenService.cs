@@ -11,8 +11,11 @@ public interface ITokenService
 {
     (string Token, int ExpiresInSeconds) CreateAccessToken(User user);
 
-    /// <summary>Random opaque token. Persistence and rotation are handled in a later task.</summary>
+    /// <summary>Cryptographically random opaque token. Only its hash is ever stored.</summary>
     string CreateRefreshToken();
+
+    /// <summary>SHA-256 (hex) of a raw refresh token, as stored in the database.</summary>
+    string HashRefreshToken(string rawToken);
 }
 
 public sealed class TokenService : ITokenService
@@ -57,4 +60,7 @@ public sealed class TokenService : ITokenService
 
     public string CreateRefreshToken() =>
         Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
+
+    public string HashRefreshToken(string rawToken) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawToken)));
 }
