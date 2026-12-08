@@ -64,16 +64,10 @@ public static class QuoteEndpointExtensions
         ILogger<Quote> logger,
         CancellationToken ct)
     {
-        var errors = validator.Validate(request);
+        var (quote, errors) = validator.Validate(request);
 
-        if (errors.Count > 0)
+        if (quote is null)
             return Results.ValidationProblem(errors);
-
-        var quote = new Quote
-        {
-            Author = request.Author!.Trim(),
-            Text = request.Text!.Trim()
-        };
 
         var created = await repository.CreateAsync(quote, ct);
 

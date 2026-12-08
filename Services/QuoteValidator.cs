@@ -1,19 +1,19 @@
 using QuotesApi.Extensions;
+using QuotesApi.Models;
 
 namespace QuotesApi.Services;
 
+// Thin adapter: all business rules live in Quote.Create.
 public sealed class QuoteValidator : IQuoteValidator
 {
-    public Dictionary<string, string[]> Validate(CreateQuoteRequest request)
+    public (Quote? Quote, Dictionary<string, string[]> Errors) Validate(CreateQuoteRequest request)
     {
-        var errors = new Dictionary<string, string[]>();
+        var result = Quote.Create(request.Author, request.Text);
 
-        if (string.IsNullOrWhiteSpace(request.Author))
-            errors["author"] = new[] { "Author is required." };
+        var errors = result.Errors
+            .GroupBy(e => e.Field)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Message).ToArray());
 
-        if (string.IsNullOrWhiteSpace(request.Text))
-            errors["text"] = new[] { "Text is required." };
-
-        return errors;
+        return (result.Quote, errors);
     }
 }

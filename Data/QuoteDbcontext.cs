@@ -19,6 +19,15 @@ public class QuotesDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<Quote>(entity =>
+        {
+            entity.Property(q => q.Author).IsRequired();
+            entity.Property(q => q.Text).IsRequired();
+
+            // Soft-deleted quotes are hidden from every normal query.
+            entity.HasQueryFilter(q => !q.IsDeleted);
+        });
+
         modelBuilder.Entity<Collection>(entity =>
         {
             entity.HasKey(c => c.Id);

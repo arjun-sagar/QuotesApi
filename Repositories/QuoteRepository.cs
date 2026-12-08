@@ -49,7 +49,7 @@ public class QuoteRepository : IQuoteRepository
         if (quote is null)
             return false;
 
-        _db.Quotes.Remove(quote);
+        quote.Delete();
         await _db.SaveChangesAsync(ct);
 
         return true;
