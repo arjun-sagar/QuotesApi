@@ -1,5 +1,6 @@
 using QuotesApi.Models;
 using QuotesApi.Repositories;
+using QuotesApi.Services;
 
 namespace QuotesApi.Extensions;
 
@@ -59,16 +60,11 @@ public static class QuoteEndpointExtensions
     private static async Task<IResult> CreateAsync(
         CreateQuoteRequest request,
         IQuoteRepository repository,
+        IQuoteValidator validator,
         ILogger<Quote> logger,
         CancellationToken ct)
     {
-        var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Author))
-            errors["author"] = new[] { "Author is required." };
-
-        if (string.IsNullOrWhiteSpace(request.Text))
-            errors["text"] = new[] { "Text is required." };
+        var errors = validator.Validate(request);
 
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);

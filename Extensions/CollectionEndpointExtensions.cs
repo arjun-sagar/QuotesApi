@@ -1,5 +1,6 @@
 using QuotesApi.Models;
 using QuotesApi.Repositories;
+using QuotesApi.Services;
 
 namespace QuotesApi.Extensions;
 
@@ -57,6 +58,7 @@ public static class CollectionEndpointExtensions
         AddCollectionItemRequest request,
         ICollectionRepository repository,
         IQuoteRepository quoteRepository,
+        IClock clock,
         CancellationToken ct)
     {
         var collection = await repository.GetById(id);
@@ -74,7 +76,7 @@ public static class CollectionEndpointExtensions
 
         try
         {
-            collection.AddItem(request.QuoteId);
+            collection.AddItem(request.QuoteId, clock.UtcNow.UtcDateTime);
 
             await repository.Update(collection);
 

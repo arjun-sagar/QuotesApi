@@ -27,7 +27,7 @@ public class Collection
         OwnerId = ownerId;
     }
 
-    public void AddItem(int quoteId)
+    public void AddItem(int quoteId, DateTime addedAt)
     {
         if (_items.Count >= 50)
             throw new InvalidOperationException(
@@ -38,7 +38,7 @@ public class Collection
                 "Quote already exists in this collection.");
 
         _items.Add(new CollectionItem(
-            quoteId, DateTime.UtcNow));
+            quoteId, addedAt));
     }
 
     public void RemoveItem(int quoteId)
