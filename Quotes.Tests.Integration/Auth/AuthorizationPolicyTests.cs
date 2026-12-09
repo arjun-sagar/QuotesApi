@@ -13,18 +13,19 @@ using QuotesApi.Data;
 using QuotesApi.Models;
 using QuotesApi.Services;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
 /// <summary>
 /// Day 3 Task 2. Policy 1 "can-edit-quotes" (claim-based) and policy 2 "can-delete-own-quote"
 /// (resource-based custom requirement), exercised through the real dual-authentication middleware.
 /// 401 = not authenticated, 403 = authenticated but a policy failed, 404 = no such quote.
 /// </summary>
-public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
+public class AuthorizationPolicyTests : IDisposable
 {
-    private readonly DualAuthFactory _factory;
+    // Every test gets its own host, database, clock and clients.
+    private readonly QuotesApiFactory _factory = new(entra: true);
 
-    public AuthorizationPolicyTests(DualAuthFactory factory) => _factory = factory;
+    public void Dispose() => _factory.Dispose();
 
     private static readonly object NewQuote = new { author = "A", text = "Hello" };
 
@@ -32,8 +33,8 @@ public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
         TestAuth.CreateToken(DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(10),
             subject: sub, scope: scope, extraClaims: extra);
 
-    private static string Entra(string? oid, string? scp = DualAuthFactory.DefaultScp, IEnumerable<Claim>? extra = null) =>
-        DualAuthFactory.EntraToken(oid: oid, scp: scp, extraClaims: extra);
+    private static string Entra(string? oid, string? scp = EntraTestAuth.DefaultScp, IEnumerable<Claim>? extra = null) =>
+        EntraTestAuth.EntraToken(oid: oid, scp: scp, extraClaims: extra);
 
     private Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, string? token, object? body = null) =>
         _factory.CreateClient().SendAsync(TestAuth.Request(method, url, token, body));
@@ -324,7 +325,7 @@ public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
         var entraRow = await RowAsync(await CreateAsync(Entra("oid-stored")));
 
         Assert.Equal((TestAuth.Issuer, "sub-stored"), (internalRow.CreatedByIssuer, internalRow.CreatedBySubject));
-        Assert.Equal((DualAuthFactory.EntraIssuer, "oid-stored"), (entraRow.CreatedByIssuer, entraRow.CreatedBySubject));
+        Assert.Equal((EntraTestAuth.EntraIssuer, "oid-stored"), (entraRow.CreatedByIssuer, entraRow.CreatedBySubject));
     }
 
     [Fact]
@@ -372,7 +373,7 @@ public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
     {
         // Entra user whose `sub` equals the internal owner's sub, but with a different oid.
         var id = await CreateAsync(Internal("owner-8"));
-        var entra = DualAuthFactory.EntraToken(oid: "different-oid", sub: "owner-8");
+        var entra = EntraTestAuth.EntraToken(oid: "different-oid", sub: "owner-8");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Delete, $"/api/quotes/{id}", entra)).StatusCode);
         Assert.False((await RowAsync(id)).IsDeleted);
@@ -393,7 +394,7 @@ public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
     public async Task CrossIssuer_ForgedIssuerWithWrongKey_Returns401_NotAnOwnerMatch()
     {
         var id = await CreateAsync(Entra("entra-owner-10"));
-        var forged = DualAuthFactory.EntraToken(signWith: DualAuthFactory.OtherRsa, oid: "entra-owner-10");
+        var forged = EntraTestAuth.EntraToken(signWith: EntraTestAuth.OtherRsa, oid: "entra-owner-10");
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(HttpMethod.Delete, $"/api/quotes/{id}", forged)).StatusCode);
         Assert.False((await RowAsync(id)).IsDeleted);
@@ -414,7 +415,7 @@ public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
     public async Task EntraTokenWithoutOid_CannotDeleteEvenIfSubMatches()
     {
         var id = await CreateAsync(Internal("owner-11"));
-        var token = DualAuthFactory.EntraToken(oid: null, sub: "owner-11");
+        var token = EntraTestAuth.EntraToken(oid: null, sub: "owner-11");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(HttpMethod.Delete, $"/api/quotes/{id}", token)).StatusCode);
         Assert.False((await RowAsync(id)).IsDeleted);
@@ -488,7 +489,7 @@ public class AuthorizationPolicyTests : IClassFixture<DualAuthFactory>
             TestAuth.ExpiredToken(),
             TestAuth.CreateToken(DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(10),
                 key: RandomNumberGenerator.GetBytes(32), subject: "owner-14"),
-            DualAuthFactory.EntraToken(expires: DateTime.UtcNow.AddSeconds(-5), notBefore: DateTime.UtcNow.AddHours(-1)),
+            EntraTestAuth.EntraToken(expires: DateTime.UtcNow.AddSeconds(-5), notBefore: DateTime.UtcNow.AddHours(-1)),
             "not-a-jwt",
         };
 

@@ -4,17 +4,18 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
 /// <summary>
 /// Input validation of the public GET /api/quotes paging parameters, through the real pipeline.
 /// Invalid input must give a 400 validation problem keyed by parameter name, never a 200 or a 500.
 /// </summary>
-public class QuotePaginationApiTests : IClassFixture<QuoteApiFactory>
+public class QuotePaginationApiTests : IDisposable
 {
-    private readonly QuoteApiFactory _factory;
+    // Every test gets its own host, database, clock and clients.
+    private readonly QuotesApiFactory _factory = new();
 
-    public QuotePaginationApiTests(QuoteApiFactory factory) => _factory = factory;
+    public void Dispose() => _factory.Dispose();
 
     private static string[] ErrorKeys(JsonElement problem) =>
         problem.GetProperty("errors").EnumerateObject().Select(p => p.Name).Order().ToArray();
@@ -90,7 +91,11 @@ public class QuotePaginationApiTests : IClassFixture<QuoteApiFactory>
     [Fact]
     public async Task Get_UnexpectedServerException_StillReturns500ProblemDetails_WithoutExceptionDetails()
     {
-        using var factory = new ThrowingRepositoryFactory();
+        using var factory = new QuotesApiFactory(configureServices: s =>
+        {
+            s.RemoveAll<QuotesApi.Repositories.IQuoteRepository>();
+            s.AddScoped<QuotesApi.Repositories.IQuoteRepository, ThrowingQuoteRepository>();
+        });
 
         var res = await factory.CreateClient().GetAsync("/api/quotes?page=1&size=10");
 
@@ -117,9 +122,7 @@ public class QuotePaginationApiTests : IClassFixture<QuoteApiFactory>
     [Fact]
     public async Task Get_ValidPaging_ReturnsTheRequestedSliceOrderedById()
     {
-        // Own factory => own empty database, so the slice is exactly what this test creates.
-        using var factory = new QuoteApiFactory();
-        var http = await factory.CreateClient().LoginAsync(factory.Services);
+        var http = await _factory.CreateClient().LoginAsync(_factory.Services);
         var ids = new List<int>();
         foreach (var text in new[] { "One", "Two", "Three" })
         {
@@ -138,25 +141,12 @@ public class QuotePaginationApiTests : IClassFixture<QuoteApiFactory>
     }
 }
 
-/// <summary>Test-only host whose quote repository fails with a genuine, unexpected exception.</summary>
-public sealed class ThrowingRepositoryFactory : QuoteApiFactory
+/// <summary>Test-only repository that fails with a genuine, unexpected exception.</summary>
+internal sealed class ThrowingQuoteRepository : QuotesApi.Repositories.IQuoteRepository
 {
-    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
-    {
-        base.ConfigureWebHost(builder);
-        builder.ConfigureServices(s =>
-        {
-            s.RemoveAll<QuotesApi.Repositories.IQuoteRepository>();
-            s.AddScoped<QuotesApi.Repositories.IQuoteRepository, ThrowingQuoteRepository>();
-        });
-    }
-
-    private sealed class ThrowingQuoteRepository : QuotesApi.Repositories.IQuoteRepository
-    {
-        private static InvalidOperationException Boom() => new("database exploded");
-        public Task<List<QuotesApi.Models.Quote>> GetAllAsync(int page, int size, CancellationToken ct) => throw Boom();
-        public Task<QuotesApi.Models.Quote?> GetByIdAsync(int id, CancellationToken ct) => throw Boom();
-        public Task<QuotesApi.Models.Quote> CreateAsync(QuotesApi.Models.Quote quote, CancellationToken ct) => throw Boom();
-        public Task<bool> DeleteAsync(int id, CancellationToken ct) => throw Boom();
-    }
+    private static InvalidOperationException Boom() => new("database exploded");
+    public Task<List<QuotesApi.Models.Quote>> GetAllAsync(int page, int size, CancellationToken ct) => throw Boom();
+    public Task<QuotesApi.Models.Quote?> GetByIdAsync(int id, CancellationToken ct) => throw Boom();
+    public Task<QuotesApi.Models.Quote> CreateAsync(QuotesApi.Models.Quote quote, CancellationToken ct) => throw Boom();
+    public Task<bool> DeleteAsync(int id, CancellationToken ct) => throw Boom();
 }

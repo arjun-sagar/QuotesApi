@@ -1,9 +1,9 @@
+using Microsoft.AspNetCore.Hosting;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -11,7 +11,7 @@ using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Data;
 using QuotesApi.Models;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
 /// <summary>
 /// Test-only auth setup. The signing key is random per test run, so no key is ever committed.
@@ -19,17 +19,17 @@ namespace QuotesApi.Tests;
 /// </summary>
 public static class TestAuth
 {
-    public const string Issuer = "QuotesApi.Tests";
-    public const string Audience = "QuotesApi.Tests.Clients";
+    public const string Issuer = "Quotes.Tests.Integration";
+    public const string Audience = "Quotes.Tests.Integration.Clients";
     public const string Email = "tester@example.com";
     public const string Password = "Test-Password-123!";
     public const string QuotesWrite = "quotes.write";
 
     public static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
 
-    public static void Configure(IWebHostBuilder builder, string dbPath)
+    public static void Configure(IWebHostBuilder builder, string connectionString)
     {
-        builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={dbPath}");
+        builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
         builder.UseSetting("Jwt:Issuer", Issuer);
         builder.UseSetting("Jwt:Audience", Audience);
         builder.UseSetting("Jwt:SigningKey", Convert.ToBase64String(SigningKey));

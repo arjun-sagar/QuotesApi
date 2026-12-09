@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using QuotesApi.Data;
 using QuotesApi.Models;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
 /// <summary>
 /// Day 3 Task 3. Collection mutations: "can-edit-quotes" (claim) then "can-modify-own-collection"
@@ -15,11 +15,12 @@ namespace QuotesApi.Tests;
 /// 401 = not authenticated, 403 = authenticated but a policy failed, 404 = no such collection.
 /// Every denied request also asserts the database was not modified.
 /// </summary>
-public class CollectionAuthorizationTests : IClassFixture<DualAuthFactory>
+public class CollectionAuthorizationTests : IDisposable
 {
-    private readonly DualAuthFactory _factory;
+    // Every test gets its own host, database, clock and clients.
+    private readonly QuotesApiFactory _factory = new(entra: true);
 
-    public CollectionAuthorizationTests(DualAuthFactory factory) => _factory = factory;
+    public void Dispose() => _factory.Dispose();
 
     public static TheoryData<string> Mutations => new() { "create", "add-item", "remove-item" };
 
@@ -27,8 +28,8 @@ public class CollectionAuthorizationTests : IClassFixture<DualAuthFactory>
         TestAuth.CreateToken(DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(10),
             subject: sub, scope: scope, extraClaims: extra);
 
-    private static string Entra(string? oid, string? scp = DualAuthFactory.DefaultScp) =>
-        DualAuthFactory.EntraToken(oid: oid, scp: scp);
+    private static string Entra(string? oid, string? scp = EntraTestAuth.DefaultScp) =>
+        EntraTestAuth.EntraToken(oid: oid, scp: scp);
 
     private Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, string? token, object? body = null) =>
         _factory.CreateClient().SendAsync(TestAuth.Request(method, url, token, body));
@@ -216,7 +217,7 @@ public class CollectionAuthorizationTests : IClassFixture<DualAuthFactory>
         var collection = await NewCollectionAsync(token);
 
         var row = await RowAsync(collection);
-        Assert.Equal(DualAuthFactory.EntraIssuer, row.CreatedByIssuer);
+        Assert.Equal(EntraTestAuth.EntraIssuer, row.CreatedByIssuer);
         Assert.Equal("o-owner", row.CreatedBySubject); // oid, not the token's sub ("entra-subject")
 
         Assert.Equal(HttpStatusCode.OK, (await MutateAsync("add-item", collection, quote, token)).StatusCode);
@@ -252,6 +253,7 @@ public class CollectionAuthorizationTests : IClassFixture<DualAuthFactory>
         var res = await SendAsync(HttpMethod.Post, "/api/collections", Internal("v-owner"), new { name = "ab" });
 
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal("application/problem+json", res.Content.Headers.ContentType?.MediaType);
         Assert.Equal(before, await CollectionCountAsync());
     }
 
@@ -315,7 +317,7 @@ public class CollectionAuthorizationTests : IClassFixture<DualAuthFactory>
         var (collection, quote) = await OwnedCollectionWithItemAsync(Entra("o-exp-owner"));
         var collections = await CollectionCountAsync();
 
-        var expired = DualAuthFactory.EntraToken(
+        var expired = EntraTestAuth.EntraToken(
             oid: "o-exp-owner", notBefore: DateTime.UtcNow.AddHours(-1), expires: DateTime.UtcNow.AddMinutes(-1));
 
         var res = await MutateAsync(kind, collection, quote, expired);

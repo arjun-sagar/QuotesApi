@@ -8,10 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-      <Compile Remove="QuotesApi.Tests/**" />
-      <EmbeddedResource Remove="QuotesApi.Tests/**" />
-      <None Remove="QuotesApi.Tests/**" />
-      <Content Remove="QuotesApi.Tests/**" />
+      <Compile Remove="Quotes.Tests.Integration/**" />
+      <EmbeddedResource Remove="Quotes.Tests.Integration/**" />
+      <None Remove="Quotes.Tests.Integration/**" />
+      <Content Remove="Quotes.Tests.Integration/**" />
       <Compile Remove="Quotes.Tests.Unit/**" />
       <EmbeddedResource Remove="Quotes.Tests.Unit/**" />
       <None Remove="Quotes.Tests.Unit/**" />

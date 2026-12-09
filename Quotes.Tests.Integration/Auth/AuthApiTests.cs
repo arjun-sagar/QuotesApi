@@ -2,8 +2,6 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -12,37 +10,14 @@ using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Data;
 using QuotesApi.Services;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
-public sealed class AuthApiFactory : WebApplicationFactory<Program>
+public class AuthApiTests : IDisposable
 {
-    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-auth-{Guid.NewGuid():N}.db");
+    // Every test gets its own host, database, clock and clients.
+    private readonly QuotesApiFactory _factory = new();
 
-    public FakeClock Clock { get; } = new(TestAuth.NowTruncatedToSecond());
-
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        TestAuth.Configure(builder, _dbPath);
-        builder.ConfigureServices(s =>
-        {
-            s.RemoveAll<IClock>();
-            s.AddSingleton<IClock>(Clock);
-        });
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
-    }
-}
-
-public class AuthApiTests : IClassFixture<AuthApiFactory>
-{
-    private readonly AuthApiFactory _factory;
-
-    public AuthApiTests(AuthApiFactory factory) => _factory = factory;
+    public void Dispose() => _factory.Dispose();
 
     private static readonly object NewQuote = new { author = "A", text = "Hello" };
 
@@ -118,7 +93,7 @@ public class AuthApiTests : IClassFixture<AuthApiFactory>
         Assert.NotEqual(TestAuth.Password, user.PasswordHash);
         Assert.StartsWith("$2", user.PasswordHash);
 
-        db.Users.Add(new Models.User { Email = TestAuth.Email, PasswordHash = "x" });
+        db.Users.Add(new QuotesApi.Models.User { Email = TestAuth.Email, PasswordHash = "x" });
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 

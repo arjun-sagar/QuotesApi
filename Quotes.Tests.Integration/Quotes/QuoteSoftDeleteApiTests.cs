@@ -1,34 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using QuotesApi.Data;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
-public class QuoteApiFactory : WebApplicationFactory<Program>
+public class QuoteSoftDeleteApiTests : IDisposable
 {
-    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-softdelete-{Guid.NewGuid():N}.db");
+    // Every test gets its own host, database, clock and clients.
+    private readonly QuotesApiFactory _factory = new();
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        TestAuth.Configure(builder, _dbPath);
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
-    }
-}
-
-public class QuoteSoftDeleteApiTests : IClassFixture<QuoteApiFactory>
-{
-    private readonly QuoteApiFactory _factory;
-
-    public QuoteSoftDeleteApiTests(QuoteApiFactory factory) => _factory = factory;
+    public void Dispose() => _factory.Dispose();
 
     private static async Task<int> CreateAsync(HttpClient http, string url, object body)
     {

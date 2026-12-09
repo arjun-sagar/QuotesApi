@@ -1,43 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using QuotesApi.Services;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
-public sealed class ClockApiFactory : WebApplicationFactory<Program>
+public class CollectionClockApiTests : IDisposable
 {
-    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-test-{Guid.NewGuid():N}.db");
+    // Every test gets its own host, database, clock and clients.
+    private readonly QuotesApiFactory _factory = new();
 
-    public FakeClock Clock { get; } = new(TestAuth.NowTruncatedToSecond()); // framework JWT validation uses real time, so the fake clock starts at "now"
-
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        TestAuth.Configure(builder, _dbPath);
-        builder.ConfigureServices(s =>
-        {
-            s.RemoveAll<IClock>();
-            s.AddSingleton<IClock>(Clock);
-        });
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
-    }
-}
-
-public class CollectionClockApiTests : IClassFixture<ClockApiFactory>
-{
-    private readonly ClockApiFactory _factory;
-
-    public CollectionClockApiTests(ClockApiFactory factory) => _factory = factory;
+    public void Dispose() => _factory.Dispose();
 
     private static async Task<int> CreateAsync(HttpClient http, string url, object body)
     {

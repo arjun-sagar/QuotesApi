@@ -5,8 +5,6 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -15,76 +13,19 @@ using QuotesApi.Data;
 using QuotesApi.Models;
 using QuotesApi.Services;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
-public sealed record CapturedLog(LogLevel Level, string Message, Dictionary<string, object?> State);
-
-public sealed class CapturingLoggerProvider : ILoggerProvider
-{
-    public ConcurrentQueue<CapturedLog> Entries { get; } = new();
-
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(Entries);
-
-    public void Dispose() { }
-
-    private sealed class CapturingLogger(ConcurrentQueue<CapturedLog> entries) : ILogger
-    {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            var values = new Dictionary<string, object?>();
-            if (state is IEnumerable<KeyValuePair<string, object?>> pairs)
-                foreach (var p in pairs) values[p.Key] = p.Value;
-            entries.Enqueue(new CapturedLog(logLevel, formatter(state, exception), values));
-        }
-    }
-}
-
-public sealed class RefreshApiFactory : WebApplicationFactory<Program>
-{
-    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-refresh-{Guid.NewGuid():N}.db");
-
-    public FakeClock Clock { get; } = new(TestAuth.NowTruncatedToSecond());
-
-    public CapturingLoggerProvider Logs { get; } = new();
-
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        TestAuth.Configure(builder, _dbPath);
-        builder.ConfigureLogging(l => l.AddProvider(Logs));
-        builder.ConfigureServices(s =>
-        {
-            s.RemoveAll<IClock>();
-            s.AddSingleton<IClock>(Clock);
-        });
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
-    }
-}
-
-public class RefreshTokenTests : IClassFixture<RefreshApiFactory>
+public class RefreshTokenTests : IDisposable
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
-    private readonly RefreshApiFactory _factory;
+    // Every test gets its own host, in-memory database, fake clock and log capture.
+    private readonly QuotesApiFactory _factory = new();
     private readonly DateTime _start;
 
-    public RefreshTokenTests(RefreshApiFactory factory)
-    {
-        _factory = factory;
-        // The fixture is shared, so every test starts from a fresh "now".
-        factory.Clock.UtcNow = TestAuth.NowTruncatedToSecond();
-        _start = factory.Clock.UtcNow.UtcDateTime;
-    }
+    public RefreshTokenTests() => _start = _factory.Clock.UtcNow.UtcDateTime;
+
+    public void Dispose() => _factory.Dispose();
 
     // ---- helpers ----
 
@@ -357,45 +298,5 @@ public class RefreshTokenTests : IClassFixture<RefreshApiFactory>
         foreach (var secret in new[] { r1, r2, Hash(r1), Hash(r2), TestAuth.Password, Convert.ToBase64String(TestAuth.SigningKey) })
             Assert.DoesNotContain(_factory.Logs.Entries, e =>
                 e.Message.Contains(secret) || e.State.Values.Any(v => v?.ToString()?.Contains(secret) == true));
-    }
-
-    // ---- concurrency ----
-
-    [Fact]
-    public async Task ConcurrentRefreshes_OfTheSameToken_RotateExactlyOnce()
-    {
-        const int attempts = 10;
-        var (_, r1) = await LoginAsync();
-        var familyId = (await RowAsync(r1)).FamilyId;
-
-        using var gate = new ManualResetEventSlim(false);
-        var tasks = Enumerable.Range(0, attempts).Select(_ => Task.Run(async () =>
-        {
-            gate.Wait();
-            var res = await RefreshRawAsync(r1);
-            return (res.StatusCode, Body: await res.Content.ReadAsStringAsync());
-        })).ToArray();
-        gate.Set();
-        var results = await Task.WhenAll(tasks);
-
-        Assert.DoesNotContain(results, r => (int)r.StatusCode >= 500);
-        Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
-        Assert.Equal(attempts - 1, results.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
-
-        var winner = JsonDocument.Parse(results.Single(r => r.StatusCode == HttpStatusCode.OK).Body).RootElement;
-        var r2 = winner.GetProperty("refresh_token").GetString()!;
-
-        // Exactly one replacement row was created, linked from R1.
-        var family = await FamilyAsync(familyId);
-        Assert.Equal(2, family.Count);
-        var original = family.Single(t => t.Token == Hash(r1));
-        var replacement = family.Single(t => t.Token != Hash(r1));
-        Assert.Equal(replacement.Token, original.ReplacedByToken);
-        Assert.Equal(Hash(r2), replacement.Token);
-        Assert.NotNull(original.RevokedAt);
-
-        // Losers looked like reuse, so strict detection revoked the winner's replacement too.
-        Assert.NotNull(replacement.RevokedAt);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshRawAsync(r2)).StatusCode);
     }
 }

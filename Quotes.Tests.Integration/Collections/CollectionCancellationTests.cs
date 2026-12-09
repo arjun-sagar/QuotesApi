@@ -1,14 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using QuotesApi.Data;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration;
 
 /// <summary>
 /// Test-only EF Core interceptor. Once armed, the next SaveChanges signals that it
@@ -74,30 +72,6 @@ public sealed class BlockingSaveInterceptor : SaveChangesInterceptor, IDisposabl
     }
 }
 
-public sealed class CancellationApiFactory : WebApplicationFactory<Program>
-{
-    private readonly string _dbPath = Path.Combine(
-        Path.GetTempPath(), $"quotes-cancel-{Guid.NewGuid():N}.db");
-
-    public BlockingSaveInterceptor Interceptor { get; } = new();
-
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        TestAuth.Configure(builder, _dbPath);
-        builder.ConfigureServices(s =>
-            s.ConfigureDbContext<QuotesDbContext>(o => o.AddInterceptors(Interceptor)));
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        // Release any request still blocked in the interceptor before tearing down.
-        Interceptor.Dispose();
-        base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
-    }
-}
-
 public class CollectionCancellationTests
 {
     // Hang guard only: the test normally finishes in milliseconds via signals.
@@ -117,8 +91,10 @@ public class CollectionCancellationTests
     public async Task WriteEndpoint_WhenRequestCancelledMidSave_BackendObservesCancellation_AndNothingPersists(
         string endpoint)
     {
-        // A fresh factory per case; disposing it always releases the interceptor and DB file.
-        using var factory = new CancellationApiFactory();
+        // A fresh factory (own in-memory database) per case; the interceptor is released in the finally below.
+        using var interceptor = new BlockingSaveInterceptor();
+        using var factory = new QuotesApiFactory(configureServices: s =>
+            s.ConfigureDbContext<QuotesDbContext>(o => o.AddInterceptors(interceptor)));
         var http = await factory.CreateClient().LoginAsync(factory.Services);
 
         // Setup runs with the interceptor disarmed.
@@ -134,7 +110,7 @@ public class CollectionCancellationTests
         var expectedCollections = endpoint == "create" ? 0 : 1;
 
         using var cts = new CancellationTokenSource();
-        factory.Interceptor.Arm();
+        interceptor.Arm();
 
         var request = endpoint switch
         {
@@ -150,8 +126,8 @@ public class CollectionCancellationTests
         try
         {
             // Wait until the repository's SaveChanges has demonstrably started in EF Core.
-            var first = await Task.WhenAny(factory.Interceptor.Started, send, Task.Delay(Guard));
-            Assert.True(first == factory.Interceptor.Started,
+            var first = await Task.WhenAny(interceptor.Started, send, Task.Delay(Guard));
+            Assert.True(first == interceptor.Started,
                 "The request never reached EF Core's SaveChanges.");
 
             cts.Cancel();
@@ -159,8 +135,8 @@ public class CollectionCancellationTests
             // Server side first: EF Core itself received a cancelled token (the guard only
             // prevents a hang). Awaiting the client first would deadlock if the token were
             // not forwarded, because the in-process server would stay blocked.
-            var observed = await Task.WhenAny(factory.Interceptor.CancellationObserved, Task.Delay(Guard));
-            Assert.True(observed == factory.Interceptor.CancellationObserved,
+            var observed = await Task.WhenAny(interceptor.CancellationObserved, Task.Delay(Guard));
+            Assert.True(observed == interceptor.CancellationObserved,
                 "The backend never observed cancellation: the token was not forwarded to EF Core.");
 
             // Client side: the call is cancelled.
@@ -170,12 +146,12 @@ public class CollectionCancellationTests
         {
             // Always unblock the in-flight request, even on failure or when the token
             // was not forwarded, so nothing hangs the test run.
-            factory.Interceptor.Dispose();
+            interceptor.Dispose();
         }
 
         // The operation did not complete.
-        factory.Interceptor.Disarm();
-        Assert.Equal(0, factory.Interceptor.SavedCount);
+        interceptor.Disarm();
+        Assert.Equal(0, interceptor.SavedCount);
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<QuotesDbContext>();
