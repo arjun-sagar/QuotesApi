@@ -15,6 +15,7 @@ using QuotesApi.Services;
 
 namespace Quotes.Tests.Integration;
 
+[Collection(IntegrationCollection.Name)]
 public class RefreshTokenTests : IDisposable
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);

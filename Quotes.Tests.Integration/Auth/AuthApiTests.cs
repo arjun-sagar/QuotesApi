@@ -12,6 +12,7 @@ using QuotesApi.Services;
 
 namespace Quotes.Tests.Integration;
 
+[Collection(IntegrationCollection.Name)]
 public class AuthApiTests : IDisposable
 {
     // Every test gets its own host, database, clock and clients.

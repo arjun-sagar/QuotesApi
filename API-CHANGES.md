@@ -33,3 +33,27 @@ Response shape is otherwise `{ id, name, items: [{ quoteId, addedAt }] }`.
 * The legacy `OwnerId` column is kept untouched (new collections store 0).
 * Collections created before this change have no verified owner: they stay readable (`GET`) but add/remove
   item is denied (403) for every caller until an explicit data decision assigns an owner.
+
+# Database providers and test commands — Day 3 Task 7
+
+The API runs on SQLite by default (local development, `quotes.db`) and can run on SQL Server (`Database:Provider`
+= `SqlServer`). EF migrations are provider-specific, so each provider has its own context and migration set:
+
+| Provider | Context | Migrations |
+|---|---|---|
+| `Sqlite` (default) | `QuotesDbContext` | `Migrations/` |
+| `SqlServer` | `SqlServerQuotesDbContext` (inherits the whole model) | `Migrations/SqlServer/` |
+
+Existing SQLite migrations and databases are untouched. Because there are now two contexts, `dotnet ef` needs `--context`:
+
+```
+# SQLite (unchanged behaviour)
+dotnet ef migrations add <Name> --context QuotesDbContext
+
+# SQL Server (tooling runs through the app host; the connection string is never opened to generate migrations)
+Database__Provider=SqlServer ConnectionStrings__DefaultConnection="Server=(local);Database=x;TrustServerCertificate=True" \
+  dotnet ef migrations add <Name> --context SqlServerQuotesDbContext --output-dir Migrations/SqlServer
+```
+
+Integration tests choose the provider with `TEST_DB_PROVIDER` (unset or `Sqlite` = in-memory SQLite, no Docker;
+`SqlServer` = one SQL Server 2022 Testcontainers container per run, one fresh database per test).

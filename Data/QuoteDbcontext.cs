@@ -11,6 +11,12 @@ public class QuotesDbContext : DbContext
     {
     }
 
+    /// <summary>For provider-specific subclasses (e.g. <see cref="SqlServerQuotesDbContext"/>) that bring their own options type.</summary>
+    protected QuotesDbContext(DbContextOptions options)
+        : base(options)
+    {
+    }
+
     public DbSet<Quote> Quotes => Set<Quote>();
 
     public DbSet<Collection> Collections => Set<Collection>();

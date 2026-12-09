@@ -20,6 +20,7 @@ namespace Quotes.Tests.Integration;
 /// (resource-based custom requirement), exercised through the real dual-authentication middleware.
 /// 401 = not authenticated, 403 = authenticated but a policy failed, 404 = no such quote.
 /// </summary>
+[Collection(IntegrationCollection.Name)]
 public class AuthorizationPolicyTests : IDisposable
 {
     // Every test gets its own host, database, clock and clients.

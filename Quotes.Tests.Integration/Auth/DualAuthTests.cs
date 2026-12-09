@@ -10,6 +10,7 @@ using QuotesApi.Extensions;
 
 namespace Quotes.Tests.Integration;
 
+[Collection(IntegrationCollection.Name)]
 public class DualAuthTests : IDisposable
 {
     private readonly QuotesApiFactory _factory = new(entra: true);

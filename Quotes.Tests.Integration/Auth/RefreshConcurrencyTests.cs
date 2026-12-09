@@ -15,6 +15,7 @@ namespace Quotes.Tests.Integration;
 /// FILE: the parallel requests must each hold their own connection and transaction so SQLite's locking
 /// decides the single winner. A single shared in-memory connection would serialise or corrupt them.
 /// </summary>
+[Collection(IntegrationCollection.Name)]
 public class RefreshConcurrencyTests : IDisposable
 {
     private readonly QuotesApiFactory _factory = new(useFileDatabase: true);

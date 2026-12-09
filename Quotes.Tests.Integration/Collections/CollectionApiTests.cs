@@ -5,6 +5,7 @@ using System.Text.Json;
 namespace Quotes.Tests.Integration;
 
 /// <summary>Collection endpoint success/failure paths not covered by the authorization matrix: lookup and item validation.</summary>
+[Collection(IntegrationCollection.Name)]
 public class CollectionApiTests : IDisposable
 {
     private readonly QuotesApiFactory _factory = new();

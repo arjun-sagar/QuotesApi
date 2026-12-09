@@ -23,6 +23,8 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection? _memory;
     private readonly string? _filePath;
+    private readonly string? _sqlServerConnectionString;
+    private readonly string? _sqlServerDatabase;
     private readonly bool _entra;
     private readonly Action<IServiceCollection>? _configureServices;
 
@@ -37,7 +39,15 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
     {
         _entra = entra;
         _configureServices = configureServices;
-        if (useFileDatabase)
+        if (DatabaseFixture.UsesSqlServer)
+        {
+            // A new, empty database on the shared SQL Server container. Every connection is independent,
+            // so useFileDatabase (a SQLite concern) needs no special handling here.
+            var fixture = DatabaseFixture.Current
+                ?? throw new InvalidOperationException("The SQL Server fixture is not running; the test class must join the Integration collection.");
+            _sqlServerConnectionString = fixture.CreateDatabase(out _sqlServerDatabase);
+        }
+        else if (useFileDatabase)
         {
             _filePath = Path.Combine(Path.GetTempPath(), $"quotes-it-{Guid.NewGuid():N}.db");
         }
@@ -61,7 +71,10 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
         // the development database named in appsettings can never be reached, even by accident.
         // Not "Development": that would load appsettings.Development.json and user secrets, and seed the dev user (a slow BCrypt hash).
         builder.UseEnvironment("Testing");
-        TestAuth.Configure(builder, _filePath is null ? "DataSource=:memory:" : $"Data Source={_filePath}");
+        TestAuth.Configure(builder, _sqlServerConnectionString
+            ?? (_filePath is null ? "DataSource=:memory:" : $"Data Source={_filePath}"));
+        if (_sqlServerConnectionString is not null)
+            builder.UseSetting("Database:Provider", "SqlServer"); // the app's own registration is used as-is
         if (_entra)
         {
             builder.UseSetting("Entra:TenantId", EntraTestAuth.TenantId);
@@ -73,15 +86,18 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
         {
             // Remove every registration AddDbContext made (options, their configuration callbacks, the context)
             // and register the context again against this factory's database only.
-            services.RemoveAll<DbContextOptions<QuotesDbContext>>();
-            services.RemoveAll<DbContextOptions>();
-            services.RemoveAll(typeof(IDbContextOptionsConfiguration<QuotesDbContext>));
-            services.RemoveAll<QuotesDbContext>();
-            services.AddDbContext<QuotesDbContext>(o =>
+            if (_sqlServerConnectionString is null)
             {
-                if (_memory is not null) o.UseSqlite(_memory);
-                else o.UseSqlite($"Data Source={_filePath}");
-            });
+                services.RemoveAll<DbContextOptions<QuotesDbContext>>();
+                services.RemoveAll<DbContextOptions>();
+                services.RemoveAll(typeof(IDbContextOptionsConfiguration<QuotesDbContext>));
+                services.RemoveAll<QuotesDbContext>();
+                services.AddDbContext<QuotesDbContext>(o =>
+                {
+                    if (_memory is not null) o.UseSqlite(_memory);
+                    else o.UseSqlite($"Data Source={_filePath}");
+                });
+            }
 
             services.RemoveAll<IClock>();
             services.AddSingleton<IClock>(Clock);
@@ -102,6 +118,7 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
         if (!disposing) return;
 
         _memory?.Dispose();
+        if (_sqlServerDatabase is not null) DatabaseFixture.Current?.DropDatabase(_sqlServerDatabase); // idempotent
         if (_filePath is not null)
         {
             SqliteConnection.ClearAllPools();

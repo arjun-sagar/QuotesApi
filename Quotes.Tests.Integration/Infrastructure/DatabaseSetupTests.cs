@@ -9,6 +9,7 @@ namespace Quotes.Tests.Integration;
 /// <summary>
 /// Proves the test host's database is the application's real, migrated schema and that every factory is isolated.
 /// </summary>
+[Collection(IntegrationCollection.Name)]
 public class DatabaseSetupTests
 {
     [Fact]
@@ -26,6 +27,7 @@ public class DatabaseSetupTests
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
 
         // EnsureCreated never writes this history table, so the rows prove migrations (not a model snapshot) built the schema.
+        await db.Database.OpenConnectionAsync(); // EF opens lazily; raw commands need an open connection
         var connection = db.Database.GetDbConnection();
         var history = new List<string>();
         await using (var cmd = connection.CreateCommand())
@@ -39,7 +41,9 @@ public class DatabaseSetupTests
         var tables = new List<string>();
         await using (var cmd = connection.CreateCommand())
         {
-            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+            cmd.CommandText = db.Database.IsSqlServer()
+                ? "SELECT name FROM sys.tables"
+                : "SELECT name FROM sqlite_master WHERE type = 'table'";
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         }
@@ -50,7 +54,7 @@ public class DatabaseSetupTests
     }
 
     [Fact]
-    public async Task Factory_UsesOnlyItsOwnInMemoryDatabase_NeverTheConfiguredDevelopmentOne()
+    public async Task ActiveProvider_MatchesTheRequestedProvider_SoCiCannotSilentlyFallBackToSqlite()
     {
         using var factory = new QuotesApiFactory();
         factory.CreateClient();
@@ -58,7 +62,47 @@ public class DatabaseSetupTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<QuotesDbContext>();
 
-        Assert.Equal("DataSource=:memory:", db.Database.GetDbConnection().ConnectionString);
+        if (DatabaseFixture.UsesSqlServer)
+        {
+            Assert.Equal("Microsoft.EntityFrameworkCore.SqlServer", db.Database.ProviderName);
+            Assert.IsType<SqlServerQuotesDbContext>(db); // the SQL Server migration set is the one in use
+            await db.Database.OpenConnectionAsync();
+            await using var cmd = db.Database.GetDbConnection().CreateCommand();
+            cmd.CommandText = "SELECT @@VERSION";
+            Assert.Contains("Microsoft SQL Server 2022", (string)(await cmd.ExecuteScalarAsync())!);
+        }
+        else
+        {
+            Assert.Equal("Microsoft.EntityFrameworkCore.Sqlite", db.Database.ProviderName);
+            Assert.Equal("DataSource=:memory:", db.Database.GetDbConnection().ConnectionString); // never the development database
+        }
+    }
+
+    [Fact]
+    public async Task EachFactory_GetsItsOwnDatabase()
+    {
+        using var first = new QuotesApiFactory();
+        using var second = new QuotesApiFactory();
+        first.CreateClient();
+        second.CreateClient();
+
+        async Task<string> NameAsync(QuotesApiFactory f)
+        {
+            await using var scope = f.Services.CreateAsyncScope();
+            return scope.ServiceProvider.GetRequiredService<QuotesDbContext>().Database.GetDbConnection().Database;
+        }
+
+        var (a, b) = (await NameAsync(first), await NameAsync(second));
+        if (DatabaseFixture.UsesSqlServer)
+        {
+            Assert.NotEqual(a, b);
+            Assert.StartsWith("it_", a);
+            Assert.StartsWith("it_", b);
+        }
+        else
+        {
+            Assert.Equal("main", a); // private in-memory connection per factory (isolation proven by the data test below)
+        }
     }
 
     [Fact]

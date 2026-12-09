@@ -10,6 +10,7 @@ namespace Quotes.Tests.Integration;
 /// Input validation of the public GET /api/quotes paging parameters, through the real pipeline.
 /// Invalid input must give a 400 validation problem keyed by parameter name, never a 200 or a 500.
 /// </summary>
+[Collection(IntegrationCollection.Name)]
 public class QuotePaginationApiTests : IDisposable
 {
     // Every test gets its own host, database, clock and clients.

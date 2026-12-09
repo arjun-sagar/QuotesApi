@@ -16,8 +16,25 @@ public static class InfrastructureExtensions
             ?? throw new InvalidOperationException(
                 "Database connection string is missing.");
 
-        services.AddDbContext<QuotesDbContext>(options =>
-            options.UseSqlite(connectionString));
+        // Sqlite (default) is for local development; SqlServer has its own context and migration set
+        // because EF migrations are provider-specific.
+        var provider = configuration["Database:Provider"] ?? "Sqlite";
+        switch (provider)
+        {
+            case "Sqlite":
+                services.AddDbContext<QuotesDbContext>(options =>
+                    options.UseSqlite(connectionString));
+                break;
+            case "SqlServer":
+                services.AddDbContext<SqlServerQuotesDbContext>(options =>
+                    options.UseSqlServer(connectionString));
+                services.AddScoped<QuotesDbContext>(sp =>
+                    sp.GetRequiredService<SqlServerQuotesDbContext>());
+                break;
+            default:
+                throw new InvalidOperationException(
+                    $"Unsupported Database:Provider '{provider}'. Use 'Sqlite' or 'SqlServer'.");
+        }
 
         services.AddScoped<IQuoteRepository, QuoteRepository>();
         services.AddScoped<ICollectionRepository, CollectionRepository>();

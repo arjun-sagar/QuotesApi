@@ -15,6 +15,7 @@ namespace Quotes.Tests.Integration;
 /// 401 = not authenticated, 403 = authenticated but a policy failed, 404 = no such collection.
 /// Every denied request also asserts the database was not modified.
 /// </summary>
+[Collection(IntegrationCollection.Name)]
 public class CollectionAuthorizationTests : IDisposable
 {
     // Every test gets its own host, database, clock and clients.

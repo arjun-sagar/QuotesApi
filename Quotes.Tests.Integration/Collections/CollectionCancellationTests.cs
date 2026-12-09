@@ -72,6 +72,7 @@ public sealed class BlockingSaveInterceptor : SaveChangesInterceptor, IDisposabl
     }
 }
 
+[Collection(IntegrationCollection.Name)]
 public class CollectionCancellationTests
 {
     // Hang guard only: the test normally finishes in milliseconds via signals.
@@ -94,7 +95,11 @@ public class CollectionCancellationTests
         // A fresh factory (own in-memory database) per case; the interceptor is released in the finally below.
         using var interceptor = new BlockingSaveInterceptor();
         using var factory = new QuotesApiFactory(configureServices: s =>
-            s.ConfigureDbContext<QuotesDbContext>(o => o.AddInterceptors(interceptor)));
+        {
+            // The app registers QuotesDbContext (SQLite) or SqlServerQuotesDbContext (SQL Server); intercept whichever is live.
+            s.ConfigureDbContext<QuotesDbContext>(o => o.AddInterceptors(interceptor));
+            s.ConfigureDbContext<SqlServerQuotesDbContext>(o => o.AddInterceptors(interceptor));
+        });
         var http = await factory.CreateClient().LoginAsync(factory.Services);
 
         // Setup runs with the interceptor disarmed.
