@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Data;
 using QuotesApi.Models;
@@ -8,8 +9,18 @@ using QuotesApi.Services;
 
 namespace QuotesApi.Extensions;
 
+public static class AuthSchemes
+{
+    /// <summary>Policy scheme: only routes each request to one of the two validating handlers.</summary>
+    public const string Smart = "Smart";
+    public const string Internal = "Internal";
+    public const string Entra = "Entra";
+}
+
 public static class AuthExtensions
 {
+    private static readonly JsonWebTokenHandler TokenReader = new();
+
     public static IServiceCollection AddJwtAuth(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -27,11 +38,22 @@ public static class AuthExtensions
         services.AddSingleton<ITokenService, TokenService>();
         services.AddScoped<RefreshTokenService>();
 
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer();
+        services.AddOptions<EntraOptions>()
+            .Bind(configuration.GetSection(EntraOptions.SectionName))
+            .ValidateDataAnnotations()
+            .Validate(
+                o => Guid.TryParseExact(o.TenantId, "D", out _) && Guid.TryParseExact(o.ClientId, "D", out _),
+                "Entra:TenantId and Entra:ClientId must be GUIDs.")
+            .ValidateOnStart();
 
-        // Configured via IOptions so the validated JwtOptions is the single source of truth.
-        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+        services.AddAuthentication(AuthSchemes.Smart)
+            .AddPolicyScheme(AuthSchemes.Smart, displayName: null, policy =>
+                policy.ForwardDefaultSelector = SelectScheme)
+            .AddJwtBearer(AuthSchemes.Internal, _ => { })
+            .AddJwtBearer(AuthSchemes.Entra, _ => { });
+
+        // Configured via IOptions so the validated options are the single source of truth.
+        services.AddOptions<JwtBearerOptions>(AuthSchemes.Internal)
             .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
             {
                 var o = jwt.Value;
@@ -52,9 +74,66 @@ public static class AuthExtensions
                 };
             });
 
+        // Signing keys come from the tenant's OIDC discovery metadata (fetched and refreshed by
+        // the handler). Only RS256 and only this tenant's v2.0 issuer are accepted.
+        services.AddOptions<JwtBearerOptions>(AuthSchemes.Entra)
+            .Configure<IOptions<EntraOptions>>((bearer, entra) =>
+            {
+                var o = entra.Value;
+                bearer.Authority = o.Authority;
+                bearer.MapInboundClaims = false;
+                bearer.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuerSigningKey = true,
+                    RequireSignedTokens = true,
+                    ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 },
+                    ValidateIssuer = true,
+                    ValidIssuer = o.Authority,
+                    ValidateAudience = true,
+                    ValidAudience = o.ClientId,
+                    ValidateLifetime = true,
+                    RequireExpirationTime = true,
+                    ClockSkew = TimeSpan.Zero,
+                };
+            });
+
         services.AddAuthorization();
 
         return services;
+    }
+
+    /// <summary>
+    /// Routes a request to a handler by the token's UNVALIDATED issuer. This is a routing hint
+    /// only: the chosen handler independently validates signature, issuer, audience and lifetime.
+    /// Anything unreadable or unknown goes to the internal handler, which rejects it.
+    /// </summary>
+    private static string SelectScheme(HttpContext context)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        const string prefix = "Bearer ";
+
+        if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return AuthSchemes.Internal;
+
+        var token = header[prefix.Length..].Trim();
+
+        try
+        {
+            if (!TokenReader.CanReadToken(token))
+                return AuthSchemes.Internal;
+
+            var issuer = TokenReader.ReadJsonWebToken(token).Issuer;
+            var entra = context.RequestServices.GetRequiredService<IOptions<EntraOptions>>().Value;
+
+            return string.Equals(issuer, entra.Authority, StringComparison.Ordinal)
+                ? AuthSchemes.Entra
+                : AuthSchemes.Internal;
+        }
+        catch (Exception)
+        {
+            // Malformed token (bad base64/JSON etc.): never fail routing; the internal handler returns 401.
+            return AuthSchemes.Internal;
+        }
     }
 
     /// <summary>
