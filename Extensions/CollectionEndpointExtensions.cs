@@ -1,3 +1,7 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using QuotesApi.Authorization;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
 using QuotesApi.Services;
@@ -11,23 +15,32 @@ public static class CollectionEndpointExtensions
     {
         var group = app.MapGroup("/api/collections");
 
-        group.MapPost("/", CreateAsync);
+        group.MapPost("/", CreateAsync).RequireAuthorization(Policies.CanEditQuotes);
         group.MapGet("/{id:int}", GetByIdAsync);
-        group.MapPost("/{id:int}/items", AddItemAsync);
-        group.MapDelete("/{id:int}/items/{quoteId:int}", RemoveItemAsync);
+        group.MapPost("/{id:int}/items", AddItemAsync).RequireAuthorization(Policies.CanEditQuotes);
+        group.MapDelete("/{id:int}/items/{quoteId:int}", RemoveItemAsync).RequireAuthorization(Policies.CanEditQuotes);
 
         return app;
     }
 
     private static async Task<IResult> CreateAsync(
         CreateCollectionRequest request,
+        ClaimsPrincipal user,
         ICollectionRepository repository,
+        IOptions<JwtOptions> jwt,
+        IOptions<EntraOptions> entra,
         CancellationToken ct)
     {
+        // The owner comes only from the validated token, never from the request body.
+        var owner = QuoteOwners.FromPrincipal(user, jwt.Value, entra.Value);
+
+        // Authenticated and permitted, but no stable identity to record (e.g. Entra token without oid).
+        if (owner is null)
+            return Results.Forbid();
+
         try
         {
-            var collection = new Collection(
-                request.Name!, request.OwnerId);
+            var collection = new Collection(request.Name!, owner);
 
             await repository.AddAsync(collection, ct);
 
@@ -58,6 +71,8 @@ public static class CollectionEndpointExtensions
     private static async Task<IResult> AddItemAsync(
         int id,
         AddCollectionItemRequest request,
+        ClaimsPrincipal user,
+        IAuthorizationService authorization,
         ICollectionRepository repository,
         IQuoteRepository quoteRepository,
         IClock clock,
@@ -67,6 +82,11 @@ public static class CollectionEndpointExtensions
 
         if (collection is null)
             return Results.NotFound();
+
+        var ownership = await authorization.AuthorizeAsync(user, collection, Policies.CanModifyOwnCollection);
+
+        if (!ownership.Succeeded)
+            return Results.Forbid();
 
         var quote = await quoteRepository.GetByIdAsync(
             request.QuoteId, ct);
@@ -95,6 +115,8 @@ public static class CollectionEndpointExtensions
     private static async Task<IResult> RemoveItemAsync(
         int id,
         int quoteId,
+        ClaimsPrincipal user,
+        IAuthorizationService authorization,
         ICollectionRepository repository,
         CancellationToken ct)
     {
@@ -102,6 +124,11 @@ public static class CollectionEndpointExtensions
 
         if (collection is null)
             return Results.NotFound();
+
+        var ownership = await authorization.AuthorizeAsync(user, collection, Policies.CanModifyOwnCollection);
+
+        if (!ownership.Succeeded)
+            return Results.Forbid();
 
         try
         {
@@ -120,6 +147,6 @@ public static class CollectionEndpointExtensions
     }
 }
 
-public record CreateCollectionRequest(string? Name, int OwnerId);
+public record CreateCollectionRequest(string? Name);
 
 public record AddCollectionItemRequest(int QuoteId);

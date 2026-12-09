@@ -115,6 +115,7 @@ public static class AuthExtensions
         // Named policies (never direct role checks). The ownership handler is resolved from DI.
         services.AddAuthorization(options => options.AddQuotePolicies());
         services.AddSingleton<IAuthorizationHandler, QuoteOwnerHandler>();
+        services.AddSingleton<IAuthorizationHandler, CollectionOwnerHandler>();
 
         return services;
     }

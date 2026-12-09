@@ -5,11 +5,14 @@ namespace QuotesApi.Authorization;
 
 public static class Policies
 {
-    /// <summary>Claim-based: caller must hold the quotes.write scope.</summary>
+    /// <summary>Claim-based: caller must hold the quotes.write scope. Also the write gate for collection mutations.</summary>
     public const string CanEditQuotes = "can-edit-quotes";
 
     /// <summary>Resource-based: caller must be the creator of the quote being acted on.</summary>
     public const string CanDeleteOwnQuote = "can-delete-own-quote";
+
+    /// <summary>Resource-based: caller must be the creator of the collection being modified.</summary>
+    public const string CanModifyOwnCollection = "can-modify-own-collection";
 
     public static AuthorizationOptions AddQuotePolicies(this AuthorizationOptions options)
     {
@@ -20,6 +23,10 @@ public static class Policies
         options.AddPolicy(CanDeleteOwnQuote, p => p
             .RequireAuthenticatedUser()
             .AddRequirements(new QuoteOwnerRequirement()));
+
+        options.AddPolicy(CanModifyOwnCollection, p => p
+            .RequireAuthenticatedUser()
+            .AddRequirements(new CollectionOwnerRequirement()));
 
         return options;
     }

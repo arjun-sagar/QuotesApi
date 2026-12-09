@@ -125,7 +125,7 @@ public class CollectionCancellationTests
         var quoteId = await PostForIdAsync(http, "/api/quotes", new { author = "A", text = "One" });
         int collectionId = 0;
         if (endpoint != "create")
-            collectionId = await PostForIdAsync(http, "/api/collections", new { name = "Favourites", ownerId = 1 });
+            collectionId = await PostForIdAsync(http, "/api/collections", new { name = "Favourites" });
         if (endpoint == "remove-item")
             Assert.Equal(HttpStatusCode.OK,
                 (await http.PostAsJsonAsync($"/api/collections/{collectionId}/items", new { quoteId })).StatusCode);
@@ -139,7 +139,7 @@ public class CollectionCancellationTests
         var request = endpoint switch
         {
             "create" => new HttpRequestMessage(HttpMethod.Post, "/api/collections")
-            { Content = JsonContent.Create(new { name = "New", ownerId = 1 }) },
+            { Content = JsonContent.Create(new { name = "New" }) },
             "add-item" => new HttpRequestMessage(HttpMethod.Post, $"/api/collections/{collectionId}/items")
             { Content = JsonContent.Create(new { quoteId }) },
             _ => new HttpRequestMessage(HttpMethod.Delete, $"/api/collections/{collectionId}/items/{quoteId}"),

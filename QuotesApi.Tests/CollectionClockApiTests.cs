@@ -57,7 +57,7 @@ public class CollectionClockApiTests : IClassFixture<ClockApiFactory>
         var http = await _factory.CreateClient().LoginAsync(_factory.Services);
         var q1 = await CreateAsync(http, "/api/quotes", new { author = "A", text = "One" });
         var q2 = await CreateAsync(http, "/api/quotes", new { author = "B", text = "Two" });
-        var col = await CreateAsync(http, "/api/collections", new { name = "Favourites", ownerId = 1 });
+        var col = await CreateAsync(http, "/api/collections", new { name = "Favourites" });
 
         var t1 = _factory.Clock.UtcNow;
         Assert.Equal(HttpStatusCode.OK,

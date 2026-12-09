@@ -63,6 +63,9 @@ public class QuotesDbContext : DbContext
                 .IsRequired()
                 .HasMaxLength(80);
 
+            entity.Property(c => c.CreatedByIssuer).HasMaxLength(256);
+            entity.Property(c => c.CreatedBySubject).HasMaxLength(256);
+
             entity.OwnsMany(c => c.Items, item =>
             {
                 item.ToTable("CollectionItems");
