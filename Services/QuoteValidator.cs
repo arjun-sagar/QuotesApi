@@ -6,9 +6,9 @@ namespace QuotesApi.Services;
 // Thin adapter: all business rules live in Quote.Create.
 public sealed class QuoteValidator : IQuoteValidator
 {
-    public (Quote? Quote, Dictionary<string, string[]> Errors) Validate(CreateQuoteRequest request)
+    public (Quote? Quote, Dictionary<string, string[]> Errors) Validate(CreateQuoteRequest request, QuoteOwner owner)
     {
-        var result = Quote.Create(request.Author, request.Text);
+        var result = Quote.Create(request.Author, request.Text, owner);
 
         var errors = result.Errors
             .GroupBy(e => e.Field)

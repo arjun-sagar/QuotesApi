@@ -9,5 +9,5 @@ public interface IQuoteValidator
     /// Builds a quote from the request. Returns the quote on success or
     /// ready-to-use validation errors on failure.
     /// </summary>
-    (Quote? Quote, Dictionary<string, string[]> Errors) Validate(CreateQuoteRequest request);
+    (Quote? Quote, Dictionary<string, string[]> Errors) Validate(CreateQuoteRequest request, QuoteOwner owner);
 }

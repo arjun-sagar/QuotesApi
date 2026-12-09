@@ -27,6 +27,8 @@ public class QuotesDbContext : DbContext
         {
             entity.Property(q => q.Author).IsRequired();
             entity.Property(q => q.Text).IsRequired();
+            entity.Property(q => q.CreatedByIssuer).HasMaxLength(256);
+            entity.Property(q => q.CreatedBySubject).HasMaxLength(256);
 
             // Soft-deleted quotes are hidden from every normal query.
             entity.HasQueryFilter(q => !q.IsDeleted);
@@ -60,6 +62,9 @@ public class QuotesDbContext : DbContext
             entity.Property(c => c.Name)
                 .IsRequired()
                 .HasMaxLength(80);
+
+            entity.Property(c => c.CreatedByIssuer).HasMaxLength(256);
+            entity.Property(c => c.CreatedBySubject).HasMaxLength(256);
 
             entity.OwnsMany(c => c.Items, item =>
             {

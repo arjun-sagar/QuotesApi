@@ -14,10 +14,20 @@ public class Quote
     [JsonIgnore]
     public bool IsDeleted { get; private set; }
 
+    // Creator identity (validated issuer + subject). Immutable after creation, never serialized,
+    // and null for quotes that predate ownership: nobody owns those.
+    [JsonIgnore]
+    public string? CreatedByIssuer { get; private set; }
+
+    [JsonIgnore]
+    public string? CreatedBySubject { get; private set; }
+
     private Quote() { }
 
-    public static QuoteResult Create(string? author, string? text)
+    public static QuoteResult Create(string? author, string? text, QuoteOwner owner)
     {
+        ArgumentNullException.ThrowIfNull(owner);
+
         var errors = new List<QuoteError>();
 
         var trimmedAuthor = author?.Trim();
@@ -36,9 +46,23 @@ public class Quote
         return errors.Count > 0
             ? new QuoteResult(null, errors)
             : new QuoteResult(
-                new Quote { Author = trimmedAuthor!, Text = trimmedText! },
+                new Quote
+                {
+                    Author = trimmedAuthor!,
+                    Text = trimmedText!,
+                    CreatedByIssuer = owner.Issuer,
+                    CreatedBySubject = owner.Subject
+                },
                 errors);
     }
 
     public void Delete() => IsDeleted = true;
+
+    /// <summary>True only when both issuer and subject match exactly. Legacy (ownerless) quotes never match.</summary>
+    public bool IsOwnedBy(QuoteOwner? caller) =>
+        caller is not null &&
+        CreatedByIssuer is not null &&
+        CreatedBySubject is not null &&
+        string.Equals(CreatedByIssuer, caller.Issuer, StringComparison.Ordinal) &&
+        string.Equals(CreatedBySubject, caller.Subject, StringComparison.Ordinal);
 }

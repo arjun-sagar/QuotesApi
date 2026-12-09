@@ -23,6 +23,7 @@ public static class TestAuth
     public const string Audience = "QuotesApi.Tests.Clients";
     public const string Email = "tester@example.com";
     public const string Password = "Test-Password-123!";
+    public const string QuotesWrite = "quotes.write";
 
     public static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
 
@@ -35,20 +36,23 @@ public static class TestAuth
         builder.UseSetting("Jwt:AccessTokenMinutes", "15");
     }
 
-    public static async Task SeedUserAsync(IServiceProvider services, string email = Email, string password = Password)
+    /// <summary>Users are seeded WITH write permission by default so pre-existing tests keep exercising their own behaviour.</summary>
+    public static async Task SeedUserAsync(
+        IServiceProvider services, string email = Email, string password = Password, bool canEditQuotes = true)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<QuotesDbContext>();
         if (await db.Users.AnyAsync(u => u.Email == email)) return;
-        db.Users.Add(new User { Email = email, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, 4) });
+        db.Users.Add(new User { Email = email, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, 4), CanEditQuotes = canEditQuotes });
         await db.SaveChangesAsync();
     }
 
     /// <summary>Seeds the test user, logs in through the real endpoint and returns the client with a bearer header.</summary>
-    public static async Task<HttpClient> LoginAsync(this HttpClient http, IServiceProvider services)
+    public static async Task<HttpClient> LoginAsync(
+        this HttpClient http, IServiceProvider services, string email = Email, bool canEditQuotes = true)
     {
-        await SeedUserAsync(services);
-        var res = await http.PostAsJsonAsync("/api/auth/login", new { email = Email, password = Password });
+        await SeedUserAsync(services, email, canEditQuotes: canEditQuotes);
+        var res = await http.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
         res.EnsureSuccessStatusCode();
         var token = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString();
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -61,14 +65,20 @@ public static class TestAuth
         byte[]? key = null,
         string issuer = Issuer,
         string audience = Audience,
-        string algorithm = SecurityAlgorithms.HmacSha256) =>
+        string algorithm = SecurityAlgorithms.HmacSha256,
+        string subject = "1",
+        string? scope = QuotesWrite,
+        IEnumerable<Claim>? extraClaims = null) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
             Audience = audience,
             NotBefore = notBefore,
             Expires = expires,
-            Subject = new ClaimsIdentity(new[] { new Claim("sub", "1") }),
+            Subject = new ClaimsIdentity(
+                new[] { new Claim("sub", subject) }
+                    .Concat(scope is null ? Array.Empty<Claim>() : new[] { new Claim("scope", scope) })
+                    .Concat(extraClaims ?? Array.Empty<Claim>())),
             SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key ?? SigningKey), algorithm),
         });
 

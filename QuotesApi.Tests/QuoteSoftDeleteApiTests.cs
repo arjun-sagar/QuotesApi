@@ -42,7 +42,7 @@ public class QuoteSoftDeleteApiTests : IClassFixture<QuoteApiFactory>
     {
         var http = await _factory.CreateClient().LoginAsync(_factory.Services);
         var id = await CreateAsync(http, "/api/quotes", new { author = "A", text = "Gone soon" });
-        var collectionId = await CreateAsync(http, "/api/collections", new { name = "Favourites", ownerId = 1 });
+        var collectionId = await CreateAsync(http, "/api/collections", new { name = "Favourites" });
 
         Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync($"/api/quotes/{id}")).StatusCode);
 

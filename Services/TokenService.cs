@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using QuotesApi.Authorization;
 using QuotesApi.Models;
 
 namespace QuotesApi.Services;
@@ -38,6 +39,18 @@ public sealed class TokenService : ITokenService
         var now = _clock.UtcNow.UtcDateTime;
         var lifetime = TimeSpan.FromMinutes(_options.AccessTokenMinutes);
 
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Email, user.Email),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+        };
+
+        // Permission is read from the user row on every issuance (login and refresh), so a
+        // revoked permission disappears from the next access token. Only permitted users get it.
+        if (user.CanEditQuotes)
+            claims.Add(new Claim(Scopes.ClaimType, Scopes.QuotesWrite));
+
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = _options.Issuer,
@@ -46,12 +59,7 @@ public sealed class TokenService : ITokenService
             NotBefore = now,
             Expires = now.Add(lifetime),
             SigningCredentials = _credentials,
-            Subject = new ClaimsIdentity(new[]
-            {
-                new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-                new Claim(JwtRegisteredClaimNames.Email, user.Email),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
-            })
+            Subject = new ClaimsIdentity(claims)
         };
 
         var token = new JsonWebTokenHandler().CreateToken(descriptor);
