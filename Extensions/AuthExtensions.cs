@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using QuotesApi.Authorization;
 using QuotesApi.Data;
 using QuotesApi.Models;
 using QuotesApi.Services;
@@ -82,6 +85,18 @@ public static class AuthExtensions
                 var o = entra.Value;
                 bearer.Authority = o.Authority;
                 bearer.MapInboundClaims = false;
+
+                // Runs only after signature, issuer, audience and lifetime are validated.
+                bearer.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = context =>
+                    {
+                        if (context.Principal?.Identity is ClaimsIdentity identity)
+                            Scopes.NormalizeEntraScopes(identity);
+
+                        return Task.CompletedTask;
+                    }
+                };
                 bearer.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuerSigningKey = true,
@@ -97,7 +112,9 @@ public static class AuthExtensions
                 };
             });
 
-        services.AddAuthorization();
+        // Named policies (never direct role checks). The ownership handler is resolved from DI.
+        services.AddAuthorization(options => options.AddQuotePolicies());
+        services.AddSingleton<IAuthorizationHandler, QuoteOwnerHandler>();
 
         return services;
     }
@@ -139,6 +156,8 @@ public static class AuthExtensions
     /// <summary>
     /// Development only: creates a test user from configuration (Seed:Email / Seed:Password,
     /// kept in user secrets). Does nothing if unset or if the user already exists.
+    /// Write permission is granted only if Seed:CanEditQuotes is explicitly true, and only at creation:
+    /// an existing user is never modified, so a revoked permission is not silently restored.
     /// </summary>
     public static async Task SeedDevUserAsync(this WebApplication app)
     {
@@ -160,7 +179,8 @@ public static class AuthExtensions
         db.Users.Add(new User
         {
             Email = email,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password)
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            CanEditQuotes = app.Configuration.GetValue<bool>("Seed:CanEditQuotes")
         });
         await db.SaveChangesAsync();
 

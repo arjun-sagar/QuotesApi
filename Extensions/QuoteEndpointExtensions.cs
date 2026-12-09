@@ -1,3 +1,7 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using QuotesApi.Authorization;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
 using QuotesApi.Services;
@@ -12,9 +16,9 @@ public static class QuoteEndpointExtensions
         var group = app.MapGroup("/api/quotes");
 
         group.MapGet("/", GetAllAsync);
-        group.MapPost("/", CreateAsync).RequireAuthorization();
+        group.MapPost("/", CreateAsync).RequireAuthorization(Policies.CanEditQuotes);
         group.MapGet("/{id:int}", GetByIdAsync);
-        group.MapDelete("/{id:int}", DeleteAsync).RequireAuthorization();
+        group.MapDelete("/{id:int}", DeleteAsync).RequireAuthorization(Policies.CanEditQuotes);
 
         return app;
     }
@@ -59,12 +63,22 @@ public static class QuoteEndpointExtensions
 
     private static async Task<IResult> CreateAsync(
         CreateQuoteRequest request,
+        ClaimsPrincipal user,
         IQuoteRepository repository,
         IQuoteValidator validator,
+        IOptions<JwtOptions> jwt,
+        IOptions<EntraOptions> entra,
         ILogger<Quote> logger,
         CancellationToken ct)
     {
-        var (quote, errors) = validator.Validate(request);
+        // The creator comes only from the validated token, never from the request body.
+        var owner = QuoteOwners.FromPrincipal(user, jwt.Value, entra.Value);
+
+        // Authenticated and permitted, but no stable identity to record (e.g. Entra token without oid).
+        if (owner is null)
+            return Results.Forbid();
+
+        var (quote, errors) = validator.Validate(request, owner);
 
         if (quote is null)
             return Results.ValidationProblem(errors);
@@ -80,10 +94,25 @@ public static class QuoteEndpointExtensions
 
     private static async Task<IResult> DeleteAsync(
         int id,
+        ClaimsPrincipal user,
         IQuoteRepository repository,
+        IAuthorizationService authorization,
         ILogger<Quote> logger,
         CancellationToken ct)
     {
+        // can-edit-quotes already ran (401/403). Soft-deleted quotes are hidden by the query filter.
+        var quote = await repository.GetByIdAsync(id, ct);
+
+        if (quote is null)
+            return Results.NotFound();
+
+        var ownership = await authorization.AuthorizeAsync(user, quote, Policies.CanDeleteOwnQuote);
+
+        if (!ownership.Succeeded)
+            return Results.Forbid();
+
+        // Ownership is immutable, so nothing can change between the check and the delete;
+        // a concurrent delete simply yields 404 here.
         var deleted = await repository.DeleteAsync(id, ct);
 
         if (!deleted)
