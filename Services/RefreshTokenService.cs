@@ -59,7 +59,8 @@ public sealed class RefreshTokenService
 
         // Compare-and-swap: only one caller can flip a live token to revoked.
         var claimed = await _db.RefreshTokens
-            .Where(t => t.Token == oldHash && t.RevokedAt == null && t.ExpiresAt > now)
+            .Where(t => t.Token == oldHash)
+            .Where(RefreshToken.IsLive(now))
             .ExecuteUpdateAsync(s => s
                 .SetProperty(t => t.RevokedAt, now)
                 .SetProperty(t => t.ReplacedByToken, newHash), ct);
@@ -84,7 +85,7 @@ public sealed class RefreshTokenService
             .SingleOrDefaultAsync(ct);
 
         // Unknown, expired, or revoked by logout: nothing to change.
-        if (existing?.ReplacedByToken is null)
+        if (existing is null || !RefreshToken.IsReuse(existing.ReplacedByToken))
             return null;
 
         // A replaced token was presented again (even if it has since expired): treat as leaked.

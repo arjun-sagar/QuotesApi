@@ -3,7 +3,19 @@ using QuotesApi.Extensions;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(options =>
+    options.CustomizeProblemDetails = context =>
+    {
+        // Framework-detected client errors (e.g. a query value that cannot be bound to an int) keep their
+        // own 4xx status. Only the generic status text is returned, never the exception message.
+        if (context.Exception is BadHttpRequestException bad)
+        {
+            context.HttpContext.Response.StatusCode = bad.StatusCode;
+            context.ProblemDetails.Status = bad.StatusCode;
+            context.ProblemDetails.Title = "Bad Request";
+            context.ProblemDetails.Detail = null;
+        }
+    });
 
 var app = builder.Build();
 

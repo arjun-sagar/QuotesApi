@@ -12,10 +12,10 @@
       <EmbeddedResource Remove="QuotesApi.Tests/**" />
       <None Remove="QuotesApi.Tests/**" />
       <Content Remove="QuotesApi.Tests/**" />
-      <Compile Remove="Tests.Domain/**" />
-      <EmbeddedResource Remove="Tests.Domain/**" />
-      <None Remove="Tests.Domain/**" />
-      <Content Remove="Tests.Domain/**" />
+      <Compile Remove="Quotes.Tests.Unit/**" />
+      <EmbeddedResource Remove="Quotes.Tests.Unit/**" />
+      <None Remove="Quotes.Tests.Unit/**" />
+      <Content Remove="Quotes.Tests.Unit/**" />
   </ItemGroup>
 
   <ItemGroup>

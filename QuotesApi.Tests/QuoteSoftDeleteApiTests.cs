@@ -9,7 +9,7 @@ using QuotesApi.Data;
 
 namespace QuotesApi.Tests;
 
-public sealed class QuoteApiFactory : WebApplicationFactory<Program>
+public class QuoteApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"quotes-softdelete-{Guid.NewGuid():N}.db");
 
